@@ -1,0 +1,22 @@
+[project]
+name = "comfyui-video-crop"
+version = "1.0.0"
+description = "ComfyUI custom node for video cropping using FFmpeg"
+authors = [{name = "snomiao", email = "snomiao@gmail.com"}]
+license = {text = "MIT"}
+readme = "README.md"
+requires-python = ">=3.8"
+dependencies = [
+    "pillow>=8.0.0",
+    "numpy>=1.21.0", 
+    "torch>=1.9.0"
+]
+
+[project.urls]
+Homepage = "https://github.com/snomiao/ComfyUI-Video-Crop"
+Repository = "https://github.com/snomiao/ComfyUI-Video-Crop"
+Issues = "https://github.com/snomiao/ComfyUI-Video-Crop/issues"
+
+[build-system]
+requires = ["setuptools>=45", "wheel"]
+build-backend = "setuptools.build_meta"
