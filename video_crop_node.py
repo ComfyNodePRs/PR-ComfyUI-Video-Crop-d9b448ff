@@ -1,6 +1,6 @@
 import os
-import subprocess
 import tempfile
+import ffmpeg
 import folder_paths
 from PIL import Image, ImageSequence
 import numpy as np
@@ -91,58 +91,52 @@ class VideoCropNode:
                 # Convert ComfyUI image tensor to video file
                 self._tensor_to_video(video, input_video_path, fps)
                 
-                # Build FFmpeg command for cropping
-                ffmpeg_cmd = [
-                    "ffmpeg",
-                    "-y",  # Overwrite output file
-                    "-i", input_video_path,
-                    "-vf", f"crop={width}:{height}:{x}:{y}",
-                    "-c:v", codec,
-                ]
+                # Create ffmpeg input stream
+                input_stream = ffmpeg.input(input_video_path)
+                
+                # Apply crop filter
+                cropped_stream = ffmpeg.crop(input_stream, x, y, width, height)
+                
+                # Configure output with codec and quality settings
+                output_args = {"vcodec": codec, "r": fps}
                 
                 # Add quality settings based on codec
                 if codec in ["libx264", "libx265"]:
-                    ffmpeg_cmd.extend(["-crf", str(quality)])
+                    output_args["crf"] = quality
                 elif codec == "libvpx-vp9":
-                    ffmpeg_cmd.extend(["-crf", str(quality), "-b:v", "0"])
+                    output_args["crf"] = quality
+                    output_args["b:v"] = "0"
                 elif codec == "prores":
-                    ffmpeg_cmd.extend(["-profile:v", "2"])
+                    output_args["profile:v"] = "2"
                 
-                # Add frame rate
-                ffmpeg_cmd.extend(["-r", str(fps)])
-                
-                # Add extra arguments if provided
+                # Parse extra FFmpeg arguments
                 if extra_ffmpeg_args.strip():
                     extra_args = extra_ffmpeg_args.strip().split()
-                    ffmpeg_cmd.extend(extra_args)
+                    for i in range(0, len(extra_args), 2):
+                        if i + 1 < len(extra_args):
+                            key = extra_args[i].lstrip('-')
+                            value = extra_args[i + 1]
+                            output_args[key] = value
                 
-                # Add output path
-                ffmpeg_cmd.append(output_video_path)
+                # Create output stream
+                output_stream = ffmpeg.output(cropped_stream, output_video_path, **output_args)
                 
-                # Execute FFmpeg command
-                result = subprocess.run(
-                    ffmpeg_cmd,
-                    capture_output=True,
-                    text=True,
-                    check=True
-                )
-                
-                if result.returncode != 0:
-                    raise Exception(f"FFmpeg error: {result.stderr}")
+                # Run the FFmpeg process
+                ffmpeg.run(output_stream, overwrite_output=True, quiet=True)
                 
                 # Convert output video back to tensor
                 output_tensor = self._video_to_tensor(output_video_path)
                 
                 return (output_tensor,)
                 
-        except subprocess.CalledProcessError as e:
-            raise Exception(f"FFmpeg command failed: {e.stderr}")
+        except ffmpeg.Error as e:
+            raise Exception(f"FFmpeg error: {e.stderr.decode() if e.stderr else str(e)}")
         except Exception as e:
             raise Exception(f"Video cropping failed: {str(e)}")
     
     def _tensor_to_video(self, tensor, output_path, fps):
         """
-        Convert ComfyUI image tensor to video file
+        Convert ComfyUI image tensor to video file using ffmpeg-python
         """
         # tensor shape: [batch, height, width, channels]
         if len(tensor.shape) != 4:
@@ -181,36 +175,31 @@ class VideoCropNode:
             
             img.save(frame_pattern % (i + 1))
         
-        # Create video from frames using FFmpeg
-        ffmpeg_cmd = [
-            "ffmpeg",
-            "-y",
-            "-framerate", str(fps),
-            "-i", frame_pattern,
-            "-c:v", "libx264",
-            "-pix_fmt", "yuv420p",
-            output_path
-        ]
-        
-        subprocess.run(ffmpeg_cmd, check=True, capture_output=True)
+        # Create video from frames using ffmpeg-python
+        input_stream = ffmpeg.input(frame_pattern, framerate=fps)
+        output_stream = ffmpeg.output(
+            input_stream, 
+            output_path,
+            vcodec='libx264',
+            pix_fmt='yuv420p'
+        )
+        ffmpeg.run(output_stream, overwrite_output=True, quiet=True)
     
     def _video_to_tensor(self, video_path):
         """
-        Convert video file back to ComfyUI image tensor
+        Convert video file back to ComfyUI image tensor using ffmpeg-python
         """
-        # Extract frames from video using FFmpeg
+        # Extract frames from video using ffmpeg-python
         frame_dir = os.path.dirname(video_path)
         frame_pattern = os.path.join(frame_dir, "output_frame_%06d.png")
         
-        ffmpeg_cmd = [
-            "ffmpeg",
-            "-y",
-            "-i", video_path,
-            "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",  # Ensure even dimensions
-            frame_pattern
-        ]
+        # Create ffmpeg pipeline to extract frames
+        input_stream = ffmpeg.input(video_path)
+        # Ensure even dimensions for proper video encoding
+        filtered_stream = ffmpeg.filter(input_stream, 'scale', 'trunc(iw/2)*2', 'trunc(ih/2)*2')
+        output_stream = ffmpeg.output(filtered_stream, frame_pattern)
         
-        subprocess.run(ffmpeg_cmd, check=True, capture_output=True)
+        ffmpeg.run(output_stream, overwrite_output=True, quiet=True)
         
         # Load frames back into tensor
         frames = []

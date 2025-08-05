@@ -69,8 +69,12 @@ git clone https://github.com/snomiao/ComfyUI-Video-Crop.git
 ## Requirements
 
 - ComfyUI
-- FFmpeg
-- Python packages: PIL, numpy, torch
+- FFmpeg (system dependency)
+- Python packages: PIL, numpy, torch, ffmpeg-python
+
+## Installation Notes
+
+This node uses the `ffmpeg-python` library instead of direct subprocess calls for better integration and error handling. The library still requires FFmpeg to be installed on your system.
 
 ## License
 
